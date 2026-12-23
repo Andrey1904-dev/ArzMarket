@@ -1,0 +1,18 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArzMarket · Радар</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:900px;background:#101419;color:#f8f6ef;font:17px/1.5 system-ui;padding:5vw}
+header{display:flex;justify-content:space-between;border-bottom:1px solid #39424b;padding-bottom:24px}
+b,small{color:#8fe8bf}h1{font-size:clamp(34px,6vw,65px);letter-spacing:-.04em;line-height:1.04}
+section{margin:38px 0;background:#1a222b;border-radius:22px;padding:5%;overflow-wrap:anywhere}p{color:#bac6d0;white-space:pre-line}
+input,button{padding:14px;border:none;border-radius:9px;font:inherit;width:100%;min-width:0}
+form{display:grid;grid-template-columns:1fr 1fr auto;gap:12px}button{background:#8fe8bf;cursor:pointer}
+@media(max-width:680px){form{grid-template-columns:1fr}}
+</style>
+<header><b>◉ ArzMarket</b> Arizona RP</header>
+<section><small>ЛИЧНЫЙ РАДАР</small><h1 id="state">Нет свежих данных</h1>
+<p id="info">Облачный сбор пока не подключён.</p></section>
+<form hidden style="display:none"><input type=email placeholder="Электронная почта" required autocomplete=username><input type=password placeholder="Пароль" required autocomplete=current-password><button>Войти</button></form>
+<button hidden id="exit">Выйти</button>
+<p>Цены за единицу. Расчёт учитывает количество, бюджет и комиссию. Предложения могут исчезнуть до сделки.</p>
+<script src="config.js"></script><script src="app.js"></script></html>

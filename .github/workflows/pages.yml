@@ -1,0 +1,28 @@
+name: Radar
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - run: node prototype/radar.cjs --test && node test.mjs && node --check docs/app.js
+      - name: Configure public client
+        env:
+          KEY: ${{ vars.RADAR_PUBLISHABLE }}
+        run: |
+          node -e "const k=process.env.KEY;if(k && /^sb_publishable_[a-zA-Z0-9_-]+$/.test(k))require('fs').writeFileSync('docs/config.js','window.publicKey='+JSON.stringify(k))"
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - uses: actions/deploy-pages@v4
