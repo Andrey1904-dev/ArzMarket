@@ -1,0 +1,140 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Arizona · Рынок</title>
+<style>
+*{box-sizing:border-box}body{background:#0b111a;color:#ecf2fd;font:15px system-ui;margin:4vw auto;padding:0 4vw;max-width:1450px}b,h1{letter-spacing:-.04em}h1{font-size:clamp(28px,4vw,48px);margin:12px 0}small,label,p,summary,th{color:#a7b6cc}strong,.profit{color:#5ce5bb}section,details{border:1px solid #29374c;background:#121d2c;border-radius:16px;padding:18px;margin:16px 0;overflow:auto}form,div{display:flex;flex-wrap:wrap;gap:14px;align-items:end}input,select,button{display:block;color:white;background:#0a1321;border:1px solid #354762;padding:10px;border-radius:9px;font:inherit;margin-top:6px;max-width:100%}input{width:148px}button{background:#62e8bc;color:#052c25;font-weight:700;cursor:pointer}summary{cursor:pointer}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{padding:14px 12px;text-align:left;border-bottom:1px solid #263449}tr:hover{background:#1b2b40}#status{color:#ffcb83}svg{width:100%;height:100px}#chart{display:block}button:disabled{opacity:.55}
+</style>
+<strong>ARIZONA　 /　 MARKET</strong><h1>Монитор перепродаж</h1>
+<p id="status">Подключение…</p>
+<section><form id="filters"><label>Сервер<select id="server"><option value="">Все серверы</option></select></label>
+<label>Предмет по ID<input id="item" type="number" min="0" placeholder="Все"></label>
+<label>Прибыль от<input id="profit" type="number" min="0" value="0" required></label>
+<label>Бюджет<input id="budget" type="number" min="0" placeholder="Без лимита"></label>
+<label>Комиссия с продажи, %<input id="fee" type="number" min="0" max="100" step=".01" value="0" required></label>
+<label>Возраст до, мин<input id="age" type="number" min="1" value="10" required></label>
+<button>Применить</button><button type="button" id="demo">Пример</button></form>
+<p>Автообновление каждые 2 минуты. Бюджет и порог задаются в валюте каждого сервера.</p></section>
+<details><summary>Telegram · личные уведомления</summary><div><label>Токен от @BotFather<input id="token" type="password" autocomplete="off"></label><label>Chat ID<input id="chat" autocomplete="off"></label><button id="pair">Найти мой чат</button><button id="enable">Включить</button></div><p id="tg">Вставь токен, нажми «Найти мой чат» и следуй инструкции. Токен действует до закрытия страницы. До 5 новых сделок за обновление.</p></details>
+<section><b id="total">Сделки</b><table><thead><tr><th>Сервер / ID</th><th>Купить у</th><th>Сдать в</th><th>Шт.</th><th>Затраты</th><th>Прибыль</th><th>Возраст</th></tr></thead><tbody id="rows"></tbody></table></section>
+<section><b>Дешевле средней цены предложений</b><p>Минимум 3 лавки. Среднее по лучшим ценам остальных продавцов. Нажми на строку для истории.</p><table><thead><tr><th>Сервер / ID</th><th>Продавец</th><th>Цена</th><th>Средняя</th><th>Скидка</th></tr></thead><tbody id="cheap"></tbody></table><div id="chart"></div></section>
+<small>Номера лавок указаны по ArzMarket. Проверяй ник и цену в игре. Сделки независимы, у скупщика могут закончиться деньги. История минимума хранится локально для выбранного сервера и ID. Для мониторинга оставь окно открытым и компьютер включённым.</small>
+<script>
+function scan(list,c,now){
+ const groups=new Map(), deals=[], discounts=[]
+ let valid=0
+ for(const x of list){
+ if(!x||!x.uuid||!x.seller||!['sell','buy'].includes(x.side)||x.serverId==null||x.item==null||
+ ![x.serverId,x.item,x.price,x.count,x.ostime].every(v=>Number.isSafeInteger(+v))||x.price<=0||x.count<=0)continue
+ valid++
+ if((c.server!==''&&+x.serverId!==+c.server)||(c.item!==''&&+x.item!==+c.item)||now-x.ostime>c.age*60||x.ostime>now+60)continue
+ const key=JSON.stringify([+x.serverId,+x.item,x.enchant||''])
+ if(!groups.has(key))groups.set(key,{key,sell:[],buy:[]})
+ groups.get(key)[x.side].push(x)
+ }
+ if(list.length&&!valid)throw Error('Неизвестный формат предложений')
+ for(const g of groups.values()){
+ g.sell.sort((a,b)=>a.price-b.price);g.buy.sort((a,b)=>b.price-a.price)
+ const unique=[...new Map([...g.sell].reverse().map(x=>[x.uuid,x])).values()].sort((a,b)=>a.price-b.price)
+ if(unique.length>=3){
+ const a=unique[0],avg=unique.slice(1).reduce((s,x)=>s+Number(x.price),0)/(unique.length-1)
+ if(a.price<avg&&(!c.budget||+a.price<=+c.budget))discounts.push({a,avg,pct:100*(1-a.price/avg),key:g.key})
+ }
+ let best
+ for(const a of g.sell)for(const b of g.buy){
+ if(+b.price<=+a.price)break
+ if(a.uuid===b.uuid||a.seller===b.seller)continue
+ const n=Math.min(a.count,b.count,c.budget?Math.floor(c.budget/a.price):Infinity),cost=n*a.price
+ const gain=Math.floor(n*b.price*(10000-Math.round(c.fee*100))/10000)-cost
+ if(n&&gain>0&&gain>=c.profit&&gain>(best?.gain||0))best={a,b,n,cost,gain,key:g.key}
+ }
+ if(best)deals.push(best)
+ }
+ return {groups,deals:deals.sort((x,y)=>+x.a.serverId- +y.a.serverId||y.gain-x.gain),discounts:discounts.sort((x,y)=>y.pct-x.pct)}
+}
+const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('ru'),clock=()=>Math.floor(Date.now()/1000)
+'Vice-City Phoenix Tucson Scottdale Chandler Brainburg SaintRose Mesa Red-Rock Yuma Surprise Prescott Glendale Kingman Winslow Payson Gilbert Show-Low Casa-Grande Page Sun-City Queen-Creek Sedona Holiday Wednesday Yava Faraway Bumble_Bee Christmas Mirage Love Drake Space Home'.split(' ').forEach((s,i)=>$('server').add(new Option(s.replace('_',' '),i)))
+const name=x=>(x.server||x.serverId)+' · ID '+x.item+' '+(x.enchant||''),shop=x=>x.seller+' #'+(x.lavka??x.uuid),money=(x,n)=>fmt(n)+(+x.serverId===0?' VC$':' вирт.')
+let code=''
+$('pair').onclick=async()=>{
+ const token=$('token').value.trim()
+ if(!/^\d+:[\w-]+$/.test(token))return $('tg').textContent='Вставь токен бота.'
+ if(!code){
+ code='/start '+crypto.getRandomValues(new Uint32Array(2)).join('')
+ $('tg').textContent='Отправь боту в личку команду и нажми «Проверить код»  →  '+code
+ $('pair').textContent='Проверить код';return
+ }
+ try{
+ const r=await fetch('https://api.telegram.org/bot'+token+'/getUpdates',{method:'POST',signal:AbortSignal.timeout(15000)})
+ const data=await r.json()
+ if(!data.ok)throw Error()
+ const m=data.result.find(x=>x.message?.chat?.type==='private'&&x.message.text===code)
+ if(!m)return $('tg').textContent='Пока не найдено. Отправь боту точно эту команду  →  '+code
+ $('chat').value=m.message.chat.id;code='';$('pair').textContent='Найти мой чат'
+ $('tg').textContent='Чат найден. Нажми «Включить».'
+ }catch{$('tg').textContent='Не удалось получить сообщения. Проверь токен и сеть или укажи Chat ID вручную.';code='';$('pair').textContent='Найти мой чат'}
+}
+for(const k of ['token','chat'])$(k).oninput=()=>{active=false;seen.clear();$('enable').textContent='Включить'}
+let demo=false,seq=0,live=[],active=false,seen=new Map(),config,historyData={},cache='',last=0
+function plot(key,title){
+ const h=historyData[key]||[],el=$('chart');el.replaceChildren();el.textContent=title+' · '+h.length+' замеров за последние сутки'
+ if(!h.length)return
+ const p=h.map(x=>x[1]),lo=Math.min(...p),hi=Math.max(...p)
+ el.append(' · '+fmt(lo)+' — '+fmt(hi)+' · '+new Date(h[0][0]*1000).toLocaleTimeString()+' → '+new Date(h.at(-1)[0]*1000).toLocaleTimeString())
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),line=document.createElementNS(svg.namespaceURI,'polyline')
+ svg.setAttribute('viewBox','0 0 800 100');line.setAttribute('points',p.map((v,i)=>[i*800/(p.length-1||1),95-90*(v-lo)/(hi-lo||1)].join(',')).join(' '));line.setAttribute('stroke','#62e8bc');line.setAttribute('stroke-width',3);line.setAttribute('fill','none');svg.append(line);el.append(svg)
+}
+function render(record=false){
+ const now=clock(),{groups,deals,discounts}=scan(live,config,now)
+ $('total').textContent='Выгодные пары · '+deals.length+'　/　проверено вариантов предметов · '+groups.size
+ for(const id of ['rows','cheap','chart'])$(id).replaceChildren()
+ function row(id,data,k){const r=$(id).insertRow();data.forEach((v,i)=>{const cell=r.insertCell();cell.textContent=v;if(i===5||id==='cheap'&&i===4)cell.className='profit'});r.onclick=()=>plot(k,data[0]);r.style.cursor='pointer'}
+ for(const {a,b,n,cost,gain,key} of deals)row('rows',[name(a),shop(a)+' · '+fmt(a.price),shop(b)+' · '+fmt(b.price),fmt(n),money(a,cost),money(a,gain),Math.ceil((now-Math.min(a.ostime,b.ostime))/60)+' мин'],key)
+ for(const {a,avg,pct,key} of discounts)row('cheap',[name(a),shop(a),money(a,a.price),money(a,avg),pct.toFixed(1)+'%'],key)
+ if(!demo&&config.server!==''&&config.item!==''){
+ for(const g of groups.values())if(g.sell.length){
+ let h=historyData[g.key]??=[]
+ if(record&&now-(h.at(-1)?.[0]||0)>=110)h.push([now,+g.sell[0].price])
+ historyData[g.key]=h.filter(v=>now-v[0]<86400);plot(g.key,name(g.sell[0]))
+ }
+ try{localStorage.setItem('arzHistory',JSON.stringify(historyData))}catch{}
+ }
+ if(record&&active&&!demo)notify(deals,now)
+}
+async function notify(deals,now){
+ const fresh=deals.filter(d=>now-(seen.get(JSON.stringify([d.key,d.a.uuid,d.b.uuid,d.a.price,d.b.price]))||0)>1800).slice(0,5)
+ if(!fresh.length)return
+ try{
+ const token=$('token').value.trim()
+ if(!/^\d+:[\w-]+$/.test(token))throw Error()
+ const text=fresh.map(({a,b,n,gain})=>name(a)+'\nКупить '+n+' × '+fmt(a.price)+' у '+shop(a)+'\nСдать по '+fmt(b.price)+' в '+shop(b)+'\nПрибыль ≈ '+money(a,gain)).join('\n\n')
+ const res=await fetch('https://api.telegram.org/bot'+token+'/sendMessage',{method:'POST',body:new URLSearchParams({chat_id:$('chat').value.trim(),text}),signal:AbortSignal.timeout(15000)})
+ if(!(await res.json()).ok)throw Error()
+ fresh.forEach(d=>seen.set(JSON.stringify([d.key,d.a.uuid,d.b.uuid,d.a.price,d.b.price]),now));$('tg').textContent='Отправлено · '+new Date().toLocaleTimeString()
+ }catch{$('tg').textContent='Ошибка Telegram. Проверь токен, Chat ID и доступ к сети.'}
+}
+$('enable').onclick=()=>{active=!active;$('enable').textContent=active?'Отключить':'Включить';$('tg').textContent=active?'Включено. Жду следующего обновления.':'Отключено'}
+async function load(){
+ const id=++seq
+ config=Object.fromEntries(['server','item','fee','age','profit','budget'].map(k=>[k,$(k).value]))
+ const q=new URLSearchParams();for(const k of ['server','item'])if(config[k]!=='')q.set(k,config[k])
+ if(demo){
+ config={server:'',item:'',fee:0,profit:0,budget:'',age:10}
+ live=[80,120,140,125].map((p,i)=>({uuid:'1:'+i,lavka:50+i,server:'Phoenix',serverId:1,item:10251,seller:'Demo_'+i,price:p*1000,count:100,ostime:clock(),side:i===3?'buy':'sell'}))
+ $('status').textContent='ПРИМЕР · вымышленные данные, фильтры и Telegram отключены';render();return
+ }
+ const url=(location.protocol==='file:'?'https://api.arizonamarket.fun':'')+'/market?'+q
+ if(cache===url&&clock()-last<120){$('status').textContent='Снимок от '+new Date(last*1000).toLocaleTimeString();render();return}
+ live=[];cache='';render();$('status').textContent='Загружаю рынок…'
+ try{
+ const res=await fetch(url,{signal:AbortSignal.timeout(45000)})
+ if(!res.ok)throw Error('HTTP '+res.status)
+ const data=await res.json();if(id!==seq)return
+ if(!Array.isArray(data.listings))throw Error('Нет поля listings')
+ live=data.listings;render(true);cache=url;last=clock()
+ $('status').textContent='Получено в '+new Date().toLocaleTimeString()+' · '+fmt(live.length)+' предложений до фильтрации'
+ }catch(e){if(id===seq){live=[];render();$('status').textContent='Нет данных · '+e.message+' · повтор через 2 мин. Проверь доступ к api.arizonamarket.fun.'}}
+}
+try{historyData=JSON.parse(localStorage.getItem('arzHistory')||'{}')}catch{}
+$('filters').onsubmit=e=>{e.preventDefault();demo=false;$('demo').textContent='Пример';load()}
+$('demo').onclick=()=>{demo=!demo;cache='';$('demo').textContent=demo?'К рынку':'Пример';load()}
+load();setInterval(()=>{if(!demo)load()},120000)
+</script></html>
+
